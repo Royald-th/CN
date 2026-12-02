@@ -1243,6 +1243,34 @@ select.fc option { background: var(--surface2); }
           </div>
         </div>
 
+        <!-- ── VIEW: ฐานลูกค้า / สินค้า (Admin + Warehouse) ── -->
+        <div id="view-master" style="display:none;">
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">ฐานลูกค้า / สินค้า</span>
+              <button class="btn btn-pri btn-sm" onclick="masterAdd()">➕ เพิ่ม</button>
+            </div>
+            <div style="padding:12px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <div id="master-tabs" style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm" data-t="RDFW" onclick="masterSetTab('RDFW')">ลูกค้า RD&amp;FW</button>
+                <button class="btn btn-sm" data-t="QT" onclick="masterSetTab('QT')">ลูกค้า QT</button>
+                <button class="btn btn-sm" data-t="PRODUCT" onclick="masterSetTab('PRODUCT')">สินค้า</button>
+              </div>
+              <input type="text" id="master-q" class="fc" placeholder="ค้นหา..." oninput="MASTER.shown=100;masterRender()" style="flex:1;min-width:150px;max-width:320px;"/>
+              <span id="master-count" style="font-size:var(--fs-meta);color:var(--muted);"></span>
+            </div>
+            <div class="tw">
+              <table>
+                <thead id="master-head"></thead>
+                <tbody id="master-tbl"><tr><td colspan="4" class="te">กำลังโหลด...</td></tr></tbody>
+              </table>
+            </div>
+            <div id="master-more" style="padding:10px 16px;text-align:center;display:none;">
+              <button class="btn btn-outline btn-sm" onclick="MASTER.shown+=100;masterRender()">แสดงเพิ่ม</button>
+            </div>
+          </div>
+        </div>
+
         <!-- ── CONFIRM MODAL ── -->
 <div class="mov" id="confirm-mdl" onclick="closeConfirmMdl(event)">
   <div class="mdl" style="max-width:420px;" onclick="event.stopPropagation()">
@@ -1539,10 +1567,10 @@ window.ST = ST; window.IMG = IMG;
    ══════════════════════════════════════════ */
 // แยก "ยังไม่เคยโหลดเลย" ออกจาก "โหลดแล้วว่างจริง" — กันปัญหา empty-state แวบ
 var _dataLoaded = { 'view-admin-dash':false, 'view-user-dash':false, 'view-users':false,
-                     'view-archive':false, 'view-backup':false, 'view-intake-report':false };
+                     'view-archive':false, 'view-backup':false, 'view-intake-report':false, 'view-master':false };
 // request generation counter ต่อ view — กัน race condition เมื่อสลับเมนูเร็ว ๆ
 var _fetchGen = { 'view-admin-dash':0, 'view-user-dash':0, 'view-users':0,
-                   'view-archive':0, 'view-backup':0, 'view-intake-report':0 };
+                   'view-archive':0, 'view-backup':0, 'view-intake-report':0, 'view-master':0 };
 var _lastView = null; // view ปัจจุบัน กันการยิง fetch ซ้ำเมื่อคลิกเมนูเดิม
 
 /* ══════════════════════════════════════════
@@ -1983,6 +2011,8 @@ function buildNav(role){
     html += navItem('view-form','สร้างรายการ CN',iPlus,"openForm(null,true);");
     html += navSection('จัดการ');
     html += navItem('view-users','ผู้ใช้งาน',iUser,"showView('view-users','จัดการผู้ใช้งาน');(async()=>{await loadViewCached('view-users',loadUsers);})();");
+    html += navItem('view-master','ฐานลูกค้า',iUser,"masterOpen('RDFW');");
+    html += navItem('','สินค้า',iBox,"masterOpen('PRODUCT');");
     html += navSection('รายงาน');
     html += navItem('','รายงานรายเดือน',iCal,"openMonthReport();");
     html += navItem('view-intake-report','รายงานสินค้าเข้า',iBox,IR_NAV);
@@ -1999,6 +2029,8 @@ function buildNav(role){
     html += navItem('view-form','สร้างรายการ CN',iPlus,"openForm(null,true);");
     html += navSection('จัดการ');
     html += navItem('view-users','ผู้ใช้งาน',iUser,"showView('view-users','จัดการผู้ใช้งาน');(async()=>{await loadViewCached('view-users',loadUsers);})();");
+    html += navItem('view-master','ฐานลูกค้า',iUser,"masterOpen('RDFW');");
+    html += navItem('','สินค้า',iBox,"masterOpen('PRODUCT');");
     html += navSection('รายงาน');
     html += navItem('','รายงานรายเดือน',iCal,"openMonthReport();");
     html += navItem('view-intake-report','รายงานสินค้าเข้า',iBox,IR_NAV);
@@ -5343,6 +5375,150 @@ function closeConfirmMdl(e){
 /* ══════════════════════════════════════════
    BACKUP SYSTEM — Frontend
    ══════════════════════════════════════════ */
+/* ══════════════════════════════════════════
+   ฐานลูกค้า / สินค้า (Admin + Warehouse) — เพิ่ม/แก้ไข/ลบ ลงชีทใน CUSTOMER_SHEET_ID โดยตรง
+   backend ล้าง cache ชีทนั้นให้เองทุกครั้งที่เขียน; ฝั่งนี้ล้าง PRODUCTS / CUSTOMERS ให้ dropdown เห็นของใหม่
+   ══════════════════════════════════════════ */
+var MASTER = {tab:'RDFW', data:{}, shown:100};
+var MASTER_CO = {RDFW:'Royal-D', QT:'ควอลิแทต'};
+
+function masterOpen(tab){
+  MASTER.tab = tab; MASTER.shown = 100;
+  var q = document.getElementById('master-q'); if(q) q.value = '';
+  showView('view-master', tab==='PRODUCT' ? 'ฐานสินค้า' : 'ฐานลูกค้า');
+  masterRender();
+  invalidateCache('view-master');
+  loadViewCached('view-master', loadMaster);
+}
+function masterSetTab(t){ masterOpen(t); }
+
+async function loadMaster(silent, gen, viewId){
+  viewId = viewId || 'view-master';
+  var t = MASTER.tab;
+  try{
+    var d = (t==='PRODUCT') ? await apiGet({action:'getProducts'})
+                            : await apiGet({action:'getCustomerList', company:MASTER_CO[t]});
+    if(gen !== undefined && gen !== _fetchGen[viewId]) return;
+    if(!d.success) throw new Error(d.message || d.error || 'โหลดข้อมูลไม่สำเร็จ');
+    MASTER.data[t] = (t==='PRODUCT') ? (d.products||[]).map(function(p){ return [p]; }) : (d.customers||[]);
+    if(MASTER.tab === t) masterRender();
+  }catch(e){
+    if(gen !== undefined && gen !== _fetchGen[viewId]) return;
+    if(!MASTER.data[t]){
+      var tb = document.getElementById('master-tbl');
+      if(tb) tb.innerHTML = '<tr><td colspan="4" class="te">โหลดไม่สำเร็จ: '+esc(e.message)+'</td></tr>';
+      toast('โหลดข้อมูลไม่สำเร็จ: '+e.message,'error');
+    } else { throw e; }
+  }
+}
+
+function masterRender(){
+  var t = MASTER.tab, isP = (t==='PRODUCT');
+  document.querySelectorAll('#master-tabs [data-t]').forEach(function(b){
+    b.className = 'btn btn-sm ' + (b.getAttribute('data-t')===t ? 'btn-pri' : 'btn-outline');
+  });
+  var head = document.getElementById('master-head'), tb = document.getElementById('master-tbl');
+  var cnt = document.getElementById('master-count'), more = document.getElementById('master-more');
+  head.innerHTML = isP ? '<tr><th>สินค้า (ตัวย่อ)</th><th style="width:1%"></th></tr>'
+                       : '<tr><th>รหัส</th><th>ชื่อลูกค้า</th><th>ที่อยู่</th><th style="width:1%"></th></tr>';
+  var all = MASTER.data[t];
+  more.style.display = 'none';
+  if(!all){ tb.innerHTML = '<tr><td colspan="'+(isP?2:4)+'" class="te">กำลังโหลด...</td></tr>'; cnt.textContent=''; return; }
+  var q = (document.getElementById('master-q').value||'').trim().toLowerCase();
+  var idx = [];
+  all.forEach(function(r,i){ if(!q || r.join(' ').toLowerCase().indexOf(q) > -1) idx.push(i); });
+  cnt.textContent = idx.length + (q ? ' / '+all.length : '') + ' รายการ';
+  if(!idx.length){ tb.innerHTML = '<tr><td colspan="'+(isP?2:4)+'" class="te">'+(q?'ไม่พบรายการที่ค้นหา':'ยังไม่มีรายการ')+'</td></tr>'; return; }
+  var btns = function(i){
+    return '<td style="white-space:nowrap;"><button class="btn btn-ghost btn-sm" onclick="masterForm('+i+')">✏️ แก้ไข</button> '
+         + '<button class="btn btn-danger btn-sm" onclick="masterDel('+i+')">🗑 ลบ</button></td>';
+  };
+  tb.innerHTML = idx.slice(0, MASTER.shown).map(function(i){
+    var r = all[i];
+    return isP ? '<tr><td>'+esc(r[0])+'</td>'+btns(i)+'</tr>'
+               : '<tr><td class="mono">'+esc(r[0])+'</td><td>'+esc(r[1])+'</td>'
+                 +'<td style="white-space:normal;max-width:360px;color:var(--txt2);">'+esc(r[2])+'</td>'+btns(i)+'</tr>';
+  }).join('');
+  if(idx.length > MASTER.shown) more.style.display = 'block';
+}
+
+function masterAdd(){ masterForm(-1); }
+
+function masterForm(i){
+  var t = MASTER.tab, isP = (t==='PRODUCT'), cur = (i>=0) ? MASTER.data[t][i] : null;
+  var title = (cur?'แก้ไข':'เพิ่ม') + (isP ? 'สินค้า' : 'ลูกค้า '+(t==='QT'?'QT':'RD&FW'));
+  var b = '<div id="master-err" class="alert ae" style="margin-bottom:12px;"></div>';
+  if(isP){
+    b += '<div class="fg"><label class="lbl">ชื่อสินค้า (ตัวย่อ) <span class="req">*</span></label>'
+       + '<input type="text" id="mf-name" class="fc" maxlength="100" value="'+esc(cur?cur[0]:'')+'"/></div>';
+  } else {
+    b += '<div class="fg"><label class="lbl">รหัสลูกค้า <span class="req">*</span></label>'
+       + '<input type="text" id="mf-code" class="fc" maxlength="30" value="'+esc(cur?cur[0]:'')+'"'+(cur?' readonly':'')+'/>'
+       + (cur?'<div style="font-size:var(--fs-meta);color:var(--muted);margin-top:4px;">รหัสแก้ไม่ได้ — ถ้าพิมพ์ผิดให้ลบแล้วเพิ่มใหม่</div>':'')+'</div>'
+       + '<div class="fg"><label class="lbl">ชื่อลูกค้า <span class="req">*</span></label>'
+       + '<input type="text" id="mf-name" class="fc" maxlength="200" value="'+esc(cur?cur[1]:'')+'"/></div>'
+       + '<div class="fg"><label class="lbl">ที่อยู่</label>'
+       + '<textarea id="mf-addr" class="fc" rows="3" maxlength="500">'+esc(cur?cur[2]:'')+'</textarea></div>';
+  }
+  openMdl(title, b,
+    '<button class="btn btn-ghost btn-sm" onclick="closeMdl()">ยกเลิก</button>'
+    +'<button class="btn btn-pri btn-sm" id="mf-ok" onclick="masterSave('+i+')">บันทึก</button>');
+}
+
+/* ส่งคำสั่งเขียนฐาน → สำเร็จแล้วล้างแคชฝั่งหน้าเว็บ + โหลดรายการใหม่ */
+async function masterCall(action, body, okMsg){
+  var t = MASTER.tab;
+  var d = await apiPost(Object.assign({action:action}, body));
+  if(!d || !d.success) throw new Error((d && (d.message || d.error)) || 'บันทึกไม่สำเร็จ');
+  if(t==='PRODUCT'){ PRODUCTS = null; _productsP = null; } else { delete CUSTOMERS[t==='QT'?'QT':'RDFW']; }
+  toast(okMsg,'success');
+  MASTER.data[t] = null;
+  masterRender();
+  invalidateCache('view-master');
+  loadViewCached('view-master', loadMaster);
+}
+
+async function masterSave(i){
+  var t = MASTER.tab, isP = (t==='PRODUCT'), cur = (i>=0) ? MASTER.data[t][i] : null;
+  var name = document.getElementById('mf-name').value.trim();
+  var action, body;
+  if(isP){
+    if(!name) return showErr('master-err','กรุณาระบุชื่อสินค้า');
+    action = cur ? 'updateProduct' : 'addProduct';
+    body = {name:name}; if(cur) body.old = cur[0];
+  } else {
+    var code = document.getElementById('mf-code').value.trim();
+    if(!code) return showErr('master-err','กรุณาระบุรหัสลูกค้า');
+    if(!name) return showErr('master-err','กรุณาระบุชื่อลูกค้า');
+    action = cur ? 'updateCustomer' : 'addCustomer';
+    body = {company:MASTER_CO[t], code:code, name:name, address:document.getElementById('mf-addr').value.trim()};
+  }
+  var btn = document.getElementById('mf-ok'); btn.disabled = true;
+  try{
+    await masterCall(action, body, cur ? 'บันทึกการแก้ไขแล้ว' : 'เพิ่มแล้ว');
+    closeMdl();
+  }catch(e){
+    btn.disabled = false;
+    showErr('master-err', e.message);
+  }
+}
+
+function masterDel(i){
+  var t = MASTER.tab, isP = (t==='PRODUCT'), r = MASTER.data[t][i];
+  openConfirmMdl({
+    icon:'🗑', title: isP ? 'ลบสินค้า' : 'ลบลูกค้า',
+    body: isP ? 'ลบสินค้า "'+r[0]+'" ออกจากฐานข้อมูล?' : 'ลบลูกค้า '+r[0]+' — '+r[1]+' ออกจากฐานข้อมูล?',
+    detail: 'ลบแถวออกจากชีทจริง กู้คืนไม่ได้ (CN ที่เคยสร้างแล้วไม่ได้รับผลกระทบ)',
+    okLabel:'ลบ', okClass:'btn-danger',
+    onOk: async function(){
+      try{
+        await masterCall(isP ? 'deleteProduct' : 'deleteCustomer',
+          isP ? {name:r[0]} : {company:MASTER_CO[t], code:r[0]}, 'ลบแล้ว');
+      }catch(e){ toast('ลบไม่สำเร็จ: '+e.message,'error'); }
+    }
+  });
+}
+
 var backupsState = []; // เก็บ backup list ไว้สำหรับ SWR
 
 async function loadBackups(silent, gen, viewId){
