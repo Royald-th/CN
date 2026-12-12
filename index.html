@@ -1094,11 +1094,12 @@ select.fc option { background: var(--surface2); }
                   <option value="yes">พิมพ์แล้ว</option>
                 </select>
                 <input type="date" id="fdt" class="fc" style="max-width:145px;" onchange="doFilter()"/>
+                <button type="button" id="dl-zip-btn" class="btn btn-primary btn-sm" style="display:none;" onclick="downloadZip()"></button>
               </div>
             </div>
             <div class="tw">
               <table>
-                <thead><tr><th>เลขที่</th><th>วันที่</th><th>ผู้ทำรายการ</th><th>ประเภท</th><th>ลูกค้า</th><th>จังหวัด / เขต</th><th>สถานะ</th><th></th></tr></thead>
+                <thead><tr><th><input type="checkbox" onchange="dlToggleAll(this)" aria-label="เลือกดาวน์โหลดทั้งหน้านี้" style="width:18px;height:18px;margin-right:8px;vertical-align:middle;"/>เลขที่</th><th>วันที่</th><th>ผู้ทำรายการ</th><th>ประเภท</th><th>ลูกค้า</th><th>จังหวัด / เขต</th><th>สถานะ</th><th></th></tr></thead>
                 <tbody id="atbl"><tr><td colspan="8" class="te">ไม่พบรายการ</td></tr></tbody>
               </table>
               <div id="admin-pagination"></div>
@@ -1244,6 +1245,28 @@ select.fc option { background: var(--surface2); }
         </div>
 
         <!-- ── VIEW: ฐานลูกค้า / สินค้า (Admin + Warehouse) ── -->
+        <div id="view-logs" style="display:none;">
+          <div class="card">
+            <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+              <span class="card-title">Logs — ใครทำอะไร</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input type="search" id="log-q" class="fc" style="max-width:170px;" placeholder="เลขที่ CN" aria-label="เลขที่ CN" onchange="loadLogs()"/>
+                <input type="search" id="log-user" class="fc" style="max-width:150px;" placeholder="ชื่อผู้ใช้" aria-label="ชื่อผู้ใช้" onchange="loadLogs()"/>
+                <input type="date" id="log-from" class="fc" style="max-width:145px;" aria-label="ตั้งแต่วันที่" onchange="loadLogs()"/>
+                <input type="date" id="log-to" class="fc" style="max-width:145px;" aria-label="ถึงวันที่" onchange="loadLogs()"/>
+                <button type="button" class="btn btn-outline btn-sm" onclick="loadLogs()">รีเฟรช</button>
+              </div>
+            </div>
+            <div class="tw" style="overflow-x:auto;">
+              <table>
+                <thead><tr><th>เวลา</th><th>ผู้ใช้</th><th>การกระทำ</th><th>รายการ</th><th>รายละเอียด</th></tr></thead>
+                <tbody id="log-tbl"></tbody>
+              </table>
+            </div>
+            <div style="font-size:var(--fs-meta);color:var(--muted);padding:8px 14px;">แสดงล่าสุดไม่เกิน 500 รายการ</div>
+          </div>
+        </div>
+
         <div id="view-master" style="display:none;">
           <div class="card">
             <div class="card-header">
@@ -1393,9 +1416,11 @@ select.fc option { background: var(--surface2); }
                 <label class="lbl">หมายเหตุ <span style="color:var(--muted);font-weight:400;text-transform:none;">(ไม่บังคับ)</span></label>
                 <input type="text" id="intake-remark" class="fc" maxlength="300" placeholder="หมายเหตุ"/>
               </div>
+              <button type="button" id="ik-save-lines" class="btn btn-outline" onclick="saveIntakeLines()" style="width:100%;justify-content:center;">💾 บันทึกแยกคลัง</button>
+              <div id="ik-step2">
               <div class="divider"></div>
               <div class="fg">
-                <label class="lbl">📎 รูปภาพเพิ่มเติม <span style="color:var(--muted);font-weight:400;text-transform:none;">(ไม่บังคับ — PDF นำสินค้าเข้าเป็นหลักฐานอยู่แล้ว)</span></label>
+                <label class="lbl">📎 รูปหลักฐาน <span class="req">*</span> <span style="color:var(--muted);font-weight:400;text-transform:none;">(ครอปจากโปรแกรมอื่นแล้วกด Ctrl+V, ลากมาวาง หรือเลือกไฟล์)</span></label>
                 <div class="uz" id="ik-uz" ondragover="uzOver(event)" ondragleave="uzLeave(event)" ondrop="upDrop(event,'intake')">
                   <input type="file" id="ik-img" accept="image/*" multiple onchange="upSelect(event,'intake')"/>
                   <div style="font-size:1.3rem;margin-bottom:5px;">📎</div>
@@ -1413,6 +1438,7 @@ select.fc option { background: var(--surface2); }
                   <div class="lbl" style="margin-bottom:5px;">รูปที่แนบไว้แล้ว</div>
                   <div id="ik-existing-list" style="display:flex;flex-wrap:wrap;gap:8px;"></div>
                 </div>
+              </div>
               </div>
               <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:8px;">
                 <button id="intake-save-btn" class="btn btn-primary" onclick="submitIntake()" style="flex:1;min-width:160px;justify-content:center;">
@@ -1751,6 +1777,105 @@ function printTag(r){
     +'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="9" rx="2"/><path d="M7 14h10v7H7z"/></svg>'
     +'พิมพ์แล้ว ×'+p.count+'</span>';
 }
+function splitTag(r){
+  if(!r || r.status !== 'กำลังดำเนินการ') return '';
+  var d = {}; try{ d = JSON.parse(r.intakeData || '{}'); }catch(e){}
+  return d.savedAt ? '<span class="ptag">แยกคลังแล้ว รอแนบรูป</span>' : '';
+}
+/* downloadInfo (คอลัมน์ Z) → {count,lastBy,lastAt} หรือ null */
+function dlInfoOf(r){
+  try{ var p = JSON.parse((r && r.downloadInfo) || 'null'); return p && p.count > 0 ? p : null; }
+  catch(e){ return null; }
+}
+function dlTag(r){
+  var p = dlInfoOf(r); if(!p) return '';
+  return '<span class="ptag" title="'+esc('ดาวน์โหลดล่าสุดโดย '+(p.lastBy||'-')+' เมื่อ '+fDateFull(p.lastAt))+'">⬇ ดาวน์โหลดแล้ว ×'+p.count+'</span>';
+}
+
+/* ── ดาวน์โหลด PDF + รูปหลักฐานเป็น ZIP ── */
+var ZIP_MAX_CN = 20;           // ตรงกับ Code.gs
+var _dlSel = {}, _dlBusy = false;
+function canDownload(){ return !!(ST.user && ST.user.role !== 'User'); }
+function hasPdf(r){ return r.status === 'เสร็จสิ้น' && !!r.intakePdfUrl; }
+function dlToggle(cb){
+  if(cb.checked) _dlSel[cb.value] = true; else delete _dlSel[cb.value];
+  dlSyncBtn();
+}
+function dlToggleAll(cb){
+  document.querySelectorAll('#atbl .dl-cb').forEach(function(c){ c.checked = cb.checked; dlToggle(c); });
+}
+function dlSyncBtn(){
+  var b = document.getElementById('dl-zip-btn'); if(!b) return;
+  var n = Object.keys(_dlSel).length;
+  b.style.display = n ? '' : 'none';
+  b.textContent = '⬇ ดาวน์โหลด ZIP ('+n+')';
+}
+async function downloadZip(ids){
+  if(_dlBusy) return;
+  ids = ids || Object.keys(_dlSel);
+  if(!ids.length) return;
+  if(ids.length > ZIP_MAX_CN){ toast('ดาวน์โหลดได้ครั้งละไม่เกิน '+ZIP_MAX_CN+' ใบ','error'); return; }
+  // เบราว์เซอร์ใน LINE ดาวน์โหลดไฟล์ไม่ได้ — กันไว้ก่อนเรียก API ไม่งั้นระบบจะนับว่าดาวน์โหลดแล้ว
+  if(window.liff && liff.isInClient && liff.isInClient()){
+    toast('ดาวน์โหลดในแอป LINE ไม่ได้ — กรุณาเปิดเว็บใน Chrome หรือ Safari','error'); return;
+  }
+  _dlBusy = true;
+  L.show('กำลังรวมไฟล์ ZIP...');
+  try{
+    var d = await apiPost({ action:'downloadPdfs', ids:ids });
+    L.hide();
+    if(!d.success){ toast(d.message || 'ดาวน์โหลดไม่สำเร็จ','error'); return; }
+    var bin = atob(d.base64), bytes = new Uint8Array(bin.length);
+    for(var i=0; i<bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([bytes], { type:'application/zip' }));
+    var a = document.createElement('a');
+    a.href = url; a.download = d.fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
+    d.done.forEach(function(id){
+      var r = _recById(id); if(r) r.downloadInfo = JSON.stringify(d.downloadInfo[id]);
+      delete _dlSel[id];
+    });
+    dlSyncBtn();
+    doFilter();
+    if(d.failed.length) toast('ได้ '+d.done.length+' ใบ ไม่สำเร็จ: '+d.failed.map(function(f){ return f.id+' ('+f.message+')'; }).join(', '),'error');
+    else toast('ดาวน์โหลดแล้ว '+d.done.length+' ใบ','success');
+  } catch(e){
+    L.hide();
+    toast('ดาวน์โหลดไม่สำเร็จ: '+e.message,'error');
+  } finally {
+    _dlBusy = false;
+  }
+}
+
+/* ── Logs (Admin) ── */
+var LOG_LABELS = { register:'ลงทะเบียน', createCN:'สร้าง CN', updateCN:'แก้ไข CN', saveIntake:'บันทึกแยกคลัง',
+  submitIntake:'ส่งตรวจ', checkIntake:'ตรวจสินค้า', markPrinted:'พิมพ์', approveCN:'อนุมัติ', rejectCN:'ส่งกลับแก้ไข',
+  completeCN:'แก้ข้อมูลนำเข้า', deleteCN:'ลบ CN', downloadPdfs:'ดาวน์โหลด', updateUserRole:'เปลี่ยน role',
+  updateUserName:'แก้ชื่อผู้ใช้', deleteUser:'ลบผู้ใช้', archiveCN:'Archive', restoreArchive:'กู้คืน Archive',
+  archiveCompleted:'Archive หลายใบ', backupNow:'Backup', addCustomer:'เพิ่มลูกค้า', updateCustomer:'แก้ลูกค้า',
+  deleteCustomer:'ลบลูกค้า', addProduct:'เพิ่มสินค้า', updateProduct:'แก้สินค้า', deleteProduct:'ลบสินค้า' };
+async function loadLogs(){
+  var tb = document.getElementById('log-tbl');
+  tb.innerHTML = '<tr><td colspan="5" class="te">กำลังโหลด...</td></tr>';
+  var val = function(id){ return document.getElementById(id).value.trim(); };
+  var day = function(v, time){ return v ? new Date(v+'T'+time).toISOString() : ''; };
+  try{
+    var d = await apiGet({ action:'getLogs', q:val('log-q'), user:val('log-user'),
+      from:day(val('log-from'),'00:00:00'), to:day(val('log-to'),'23:59:59.999') });
+    if(!d.success) throw new Error(d.message || d.error || 'โหลดไม่สำเร็จ');
+    tb.innerHTML = d.logs.map(function(x){
+      return '<tr><td style="white-space:nowrap;">'+fDateFull(x.at)+'</td>'
+        +'<td>'+esc(x.name||x.uid)+' <span style="color:var(--muted);">'+esc(x.role)+'</span></td>'
+        +'<td>'+esc(LOG_LABELS[x.action]||x.action)+'</td>'
+        +'<td class="mono">'+esc(x.targetId)+'</td>'
+        +'<td>'+esc(x.detail)+'</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="te">ไม่พบรายการ</td></tr>';
+  } catch(e){
+    tb.innerHTML = '<tr><td colspan="5" class="te">'+esc(e.message)+'</td></tr>';
+  }
+}
+
 function badge(s){
   var cls={'รอของ':'bw','กำลังดำเนินการ':'bp','รอตรวจสอบสินค้า':'bk','รอตรวจสอบเอกสาร':'bv','เสร็จสิ้น':'bd'};
   var dotColor={'รอของ':'var(--amber)','กำลังดำเนินการ':'var(--blue)','รอตรวจสอบสินค้า':'var(--teal)','รอตรวจสอบเอกสาร':'var(--purple)','เสร็จสิ้น':'var(--green)'};
@@ -2020,6 +2145,7 @@ function buildNav(role){
     html += navSection('ข้อมูล');
     html += navItem('view-archive','Archive',iArc,"showView('view-archive','รายการ CN ที่ Archive');(async()=>{await loadViewCached('view-archive',loadArchive);})();");
     html += navItem('view-backup','Backup & Restore',iBk,"showView('view-backup','Backup & Restore');(async()=>{await loadViewCached('view-backup',loadBackups);})();");
+    html += navItem('view-logs','Logs',iArc,"showView('view-logs','Logs');loadLogs();");
     html += navItem('view-qrcode','QR Code เข้าใช้งาน',iQr,"showView('view-qrcode','QR Code เข้าใช้งาน');renderQRView();");
 
   } else if(_isWh(role)){
@@ -2282,13 +2408,15 @@ function renderAdminTbl(recs){
         +'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>เพิ่มเติม</button>'
       : '';
     return '<tr style="height:52px;" onclick="rowClick(event,\''+r.id+'\')">'
-      +'<td class="mono c-id" style="font-size:var(--fs-meta);font-weight:600;">'+r.id+'</td>'
+      +'<td class="mono c-id" style="font-size:var(--fs-meta);font-weight:600;">'
+      +(canDownload() && hasPdf(r) ? '<input type="checkbox" class="dl-cb" value="'+esc(r.id)+'"'+(_dlSel[r.id]?' checked':'')+' onchange="dlToggle(this)" aria-label="เลือกดาวน์โหลด '+esc(r.id)+'" style="width:18px;height:18px;margin-right:8px;vertical-align:middle;"/>' : '')
+      +r.id+'</td>'
       +'<td class="c-date" style="font-size:var(--fs-meta);color:var(--muted);white-space:nowrap;">'+fDate(r.createdAt)+'</td>'
       +'<td class="c-by" style="font-size:var(--fs-ui);color:var(--blue);font-weight:500;">'+esc(r.creatorName)+'</td>'
       +'<td class="c-type" style="font-size:var(--fs-meta);">'+r.docType+'</td>'
       +'<td class="c-cust" style="font-weight:600;color:var(--ink);font-size:var(--fs-ui);">'+esc(r.customerName)+'</td>'
       +'<td class="c-prov" style="font-size:var(--fs-meta);color:var(--muted);">'+esc(r.province)+(r.district?' / '+esc(r.district):'')+'</td>'
-      +'<td class="c-st">'+badge(r.status)+printTag(r)+'</td>'
+      +'<td class="c-st">'+badge(r.status)+splitTag(r)+printTag(r)+dlTag(r)+'</td>'
       +'<td class="c-act"><div style="display:flex;gap:8px;flex-wrap:nowrap;align-items:center;">'
       +primaryBtn+moreBtn
       +'</div></td>'
@@ -2493,6 +2621,8 @@ function _intakeDetailHtml(r){
     +(d.checkedBy ? '<div style="font-size:var(--fs-meta);color:var(--teal);margin-top:2px;">ตรวจสินค้าโดย '+esc(d.checkedBy)+(d.checkedAt ? ' · '+fDateFull(d.checkedAt) : '')+'</div>' : '')
     +(d.reviewedBy ? '<div style="font-size:var(--fs-meta);color:var(--green);margin-top:2px;">ตรวจสอบเอกสาร/อนุมัติโดย '+esc(d.reviewedBy)+(d.reviewedAt ? ' · '+fDateFull(d.reviewedAt) : '')+'</div>' : '')
     +(r.intakePdfUrl ? '<a class="btn btn-outline btn-sm" style="margin-top:8px;" href="'+esc(r.intakePdfUrl)+'" target="_blank" rel="noopener">📄 เปิด PDF นำสินค้าเข้า</a>' : '')
+    +(canDownload() && hasPdf(r) ? ' <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;" onclick="downloadZip([\''+esc(r.id)+'\'])">⬇ ดาวน์โหลด</button>' : '')
+    +(dlInfoOf(r) ? '<div style="font-size:var(--fs-meta);color:var(--muted);margin-top:6px;">ดาวน์โหลดแล้ว '+dlInfoOf(r).count+' ครั้ง ล่าสุดโดย '+esc(dlInfoOf(r).lastBy||'-')+' เมื่อ '+fDateFull(dlInfoOf(r).lastAt)+'</div>' : '')
     +'</div>';
 }
 
@@ -2520,7 +2650,7 @@ function cnDetailBodyHtml(r, opts){
   // รูปประกอบรายการ (คนสร้างแนบ) กับ หลักฐานการดำเนินการ (คลังแนบ) เป็นคนละชุด
   // แสดงแยกกันเพื่อให้รู้ว่าใครแนบตอนไหน
   var proof = _imgGalleryHtml(r.attachImageUrl, '📷 รูปภาพประกอบรายการ')
-            + (opts.forIntake ? '' : _imgGalleryHtml(r.imageUrl, '✅ หลักฐานการดำเนินการ'));
+            + (opts.forIntake ? '' : _imgGalleryHtml(r.imageUrl, '✅ รูปหลักฐาน'));
   return '<div style="display:grid;gap:11px;">'
     +'<div class="g2" style="gap:10px;">'
     +'<div><div class="lbl">เลขที่</div><div class="mono" style="font-size:var(--fs-ui);color:var(--blue);">'+r.id+'</div></div>'
@@ -3592,6 +3722,7 @@ function openIntakeForm(cnId){
   document.getElementById('intake-warn').innerHTML = warnHtml;
   var saveB = document.getElementById('intake-save-btn');
   if(saveB) saveB.textContent = rec.status==='เสร็จสิ้น' ? '✅ บันทึกใหม่ — สร้าง PDF ฉบับใหม่' : '📤 ส่งตรวจสอบ';
+  _ikShowStep(rec.status==='เสร็จสิ้น', !!prev.savedAt);
   document.getElementById('intake-detail').innerHTML = cnDetailBodyHtml(rec, { forIntake:true });
   renderIntakeRows(prev.lines || []);
   document.getElementById('intake-remark').value = prev.remark || '';
@@ -3600,8 +3731,30 @@ function openIntakeForm(cnId){
   showView('view-intake', 'นำสินค้าเข้า '+cnId);
 }
 
-async function submitIntake(){
-  if(_ikSaving) return;
+/* ขั้น 1 บันทึกแยกคลัง → ขั้น 2 แนบรูปหลักฐานแล้วส่งตรวจ (Admin แก้ใบเสร็จสิ้น = ไม่มีขั้น 1) */
+function _ikShowStep(isRedo, saved){
+  var step2 = isRedo || saved;
+  document.getElementById('ik-step2').style.display = step2 ? '' : 'none';
+  document.getElementById('intake-save-btn').style.display = step2 ? '' : 'none';
+  var b = document.getElementById('ik-save-lines');
+  b.style.display = isRedo ? 'none' : '';
+  b.textContent = saved ? '💾 บันทึกแยกคลังอีกครั้ง' : '💾 บันทึกแยกคลัง';
+}
+
+/* วางรูปจากคลิปบอร์ด (Win+Shift+S) ลงช่องรูปหลักฐาน — เฉพาะตอนช่องนั้นแสดงอยู่ */
+function ikPaste(e){
+  var box = document.getElementById('ik-step2');
+  if(!box || box.offsetParent === null) return;
+  var files = Array.from((e.clipboardData && e.clipboardData.items) || [])
+    .filter(function(it){ return it.kind === 'file' && it.type.indexOf('image/') === 0; })
+    .map(function(it){ return it.getAsFile(); }).filter(Boolean);
+  if(!files.length) return;   // วางข้อความตามปกติ
+  e.preventDefault();
+  files.forEach(function(f){ UP.intake.addFile(f); });
+}
+
+/* อ่านบรรทัดนำสินค้าเข้าจากฟอร์ม — คืน null เมื่อไม่ผ่าน (แสดงข้อความแล้ว) */
+function _ikCollect(){
   hideErr('intake-err');
   var lines = [];
   for(var i=0; i<IK_ROWS; i++){
@@ -3624,8 +3777,37 @@ async function submitIntake(){
     lines.push({ no:no, product:product, date:date, qty:qn, unit:unit });
   }
   if(!lines.length){ showErr('intake-err', 'ต้องกรอกอย่างน้อย 1 บรรทัด'); return; }
+  return lines;
+}
+
+async function saveIntakeLines(){
+  if(_ikSaving) return;
+  var lines = _ikCollect(); if(!lines) return;
+  _ikSaving = true;
+  L.show('กำลังบันทึกแยกคลัง...');
+  try{
+    var d = await apiPost({ action:'saveIntake', id:ST.intakeId,
+      intake:{ lines:lines, remark:document.getElementById('intake-remark').value.trim() } });
+    L.hide();
+    if(!d.success){ showErr('intake-err', d.message || 'บันทึกไม่สำเร็จ'); return; }
+    _intakeRec.intakeData = JSON.stringify(d.intakeData);
+    invalidateCache('view-admin-dash');
+    _ikShowStep(false, true);
+    toast('บันทึกแยกคลังแล้ว — แนบรูปหลักฐานแล้วกดส่งตรวจสอบ','success');
+  } catch(e){
+    L.hide();
+    showErr('intake-err', e.message);
+  } finally {
+    _ikSaving = false;
+  }
+}
+
+async function submitIntake(){
+  if(_ikSaving) return;
+  var lines = _ikCollect(); if(!lines) return;
 
   var isRedo = _intakeRec.status === 'เสร็จสิ้น';   // Admin แก้ข้อมูลของใบที่เสร็จสิ้นแล้ว
+  if(!isRedo && !UP.intake.hasAny()){ showErr('intake-err', 'ต้องแนบรูปหลักฐานอย่างน้อย 1 รูปก่อนส่งตรวจ'); return; }
   _ikSaving = true;
   var btn = document.getElementById('intake-save-btn'); if(btn){ btn.disabled = true; btn.style.opacity = '.6'; }
   L.show(isRedo ? 'กำลังบันทึกและสร้าง PDF...' : 'กำลังส่งตรวจสอบ...');
@@ -5672,6 +5854,8 @@ document.addEventListener('DOMContentLoaded',function(){
   window.onCompanyChange = onCompanyChange;
   window.openIntakeForm = openIntakeForm;
   window.submitIntake = submitIntake;
+  window.saveIntakeLines = saveIntakeLines;
+  document.addEventListener('paste', ikPaste);
   window.ikDateInput = ikDateInput;
   window.ikDateCheck = ikDateCheck;
   window.openReviewForm = openReviewForm;
