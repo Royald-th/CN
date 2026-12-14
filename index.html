@@ -1408,6 +1408,7 @@ select.fc option { background: var(--surface2); }
               <div id="intake-err" class="alert ae" style="margin-bottom:12px;"></div>
               <div id="intake-warn"></div>
               <div id="intake-detail" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px;margin-bottom:14px;"></div>
+              <div id="ik-lines">
               <p style="font-size:var(--fs-meta);color:var(--muted);margin-bottom:6px;">
                 กรอกอย่างน้อย 1 บรรทัด (สูงสุด 8) — เลขที่คลัง / สินค้า / จำนวน / หน่วย ต้องครบในบรรทัดที่ใช้ (วันหมดอายุไม่บังคับ) บรรทัดที่เว้นว่างทั้งบรรทัดจะถูกข้าม
               </p>
@@ -1415,6 +1416,7 @@ select.fc option { background: var(--surface2); }
               <div class="fg" style="margin-top:14px;">
                 <label class="lbl">หมายเหตุ <span style="color:var(--muted);font-weight:400;text-transform:none;">(ไม่บังคับ)</span></label>
                 <input type="text" id="intake-remark" class="fc" maxlength="300" placeholder="หมายเหตุ"/>
+              </div>
               </div>
               <button type="button" id="ik-save-lines" class="btn btn-outline" onclick="saveIntakeLines()" style="width:100%;justify-content:center;">💾 บันทึกแยกคลัง</button>
               <div id="ik-step2">
@@ -1778,9 +1780,7 @@ function printTag(r){
     +'พิมพ์แล้ว ×'+p.count+'</span>';
 }
 function splitTag(r){
-  if(!r || r.status !== 'กำลังดำเนินการ') return '';
-  var d = {}; try{ d = JSON.parse(r.intakeData || '{}'); }catch(e){}
-  return d.savedAt ? '<span class="ptag">แยกคลังแล้ว รอแนบรูป</span>' : '';
+  return isSplit(r) ? '<span class="ptag">แยกคลังแล้ว รอแนบรูป</span>' : '';
 }
 /* downloadInfo (คอลัมน์ Z) → {count,lastBy,lastAt} หรือ null */
 function dlInfoOf(r){
@@ -2434,13 +2434,16 @@ function rowActs(r){
   var view = { label:'ดูรายละเอียด', quiet:true, run:function(){ viewDetail(id,true); } };
   var statusAct = { label:'เปลี่ยนสถานะ', run:function(){ openStatusModal(id, r.status); } };
   var primary = view;
-  if(canEdit && r.status==='กำลังดำเนินการ') primary = { label:'นำสินค้าเข้า', run:function(){ openIntakeForm(id); } };
+  var split = canEdit && isSplit(r);
+  if(split) primary = { label:'แนบรูปหลักฐาน', run:function(){ openIntakeForm(id, true); } };
+  else if(canEdit && r.status==='กำลังดำเนินการ') primary = { label:'นำสินค้าเข้า', run:function(){ openIntakeForm(id); } };
   else if(isCheckerLevel() && r.status==='รอตรวจสอบสินค้า') primary = { label:'ตรวจสินค้า', run:function(){ openReviewForm(id); } };
   else if(isSupervisorLevel() && r.status==='รอตรวจสอบเอกสาร') primary = { label:'ตรวจสอบเอกสาร', run:function(){ openReviewForm(id); } };
   else if(canEdit && r.status==='รอของ') primary = statusAct;
 
   var menu = [];
   if(primary !== view) menu.push(view);
+  if(split) menu.push({ label:'แก้แยกคลัง', run:function(){ openIntakeForm(id); } });
   if(canPrint){
     var printOk = r.status==='กำลังดำเนินการ' || isReviewStatus(r.status) || r.status==='เสร็จสิ้น';
     menu.push({ label:'พิมพ์ฟอร์ม PDF', disabled:!printOk, hint:printOk?'':'ต้องเปลี่ยนสถานะเป็น "กำลังดำเนินการ" ก่อน', run:function(){ printCNForm(r); } });
@@ -3307,6 +3310,7 @@ function makeUploader(cfg){
     _resizeImage(f, 1280, 0.78, function(b64, mime){
       up.queue.push({ file:f, b64:b64, mime:mime, name:f.name, size:f.size, url:null });
       up.render();
+      if(cfg.onChange) cfg.onChange();
     });
   };
 
@@ -3356,7 +3360,7 @@ function makeUploader(cfg){
         +'</div>';
     }).join('');
   };
-  up.removeExisting = function(idx){ up.existing.splice(idx,1); up.setExisting(up.existing); };
+  up.removeExisting = function(idx){ up.existing.splice(idx,1); up.setExisting(up.existing); if(cfg.onChange) cfg.onChange(); };
 
   /* อัปโหลดเฉพาะรูปที่ยังไม่เคยอัป แล้วคืน URL ทั้งหมดคั่นด้วย comma
      คืน null ถ้าไม่มีรูปเลย เพื่อให้ผู้เรียกตัดสินใจว่าจะส่ง field นี้หรือไม่ */
@@ -3414,7 +3418,7 @@ var UP = {
     count:'at-count-lbl', loading:'at-uloading', progress:'at-progress',
     existWrap:'at-existing', existList:'at-existing-list' }}),
   // รูปเพิ่มเติมตอนปิดงาน (คอลัมน์ P imageUrl) — Admin/Warehouse ในฟอร์มนำสินค้าเข้า (ไม่บังคับ)
-  intake: makeUploader({ name:'intake', filePrefix:'img', ids:{
+  intake: makeUploader({ name:'intake', filePrefix:'img', onChange:function(){ ikSyncEvidence(); }, ids:{
     input:'ik-img', grid:'ik-preview-grid', list:'ik-preview-list',
     count:'ik-count-lbl', loading:'ik-uloading', progress:'ik-progress',
     existWrap:'ik-existing', existList:'ik-existing-list' }}),
@@ -3702,7 +3706,40 @@ function renderIntakeRows(prevLines){
   for(var j=0; j<IK_ROWS; j++){ initProductSelect('ik-p-'+j, (prevLines[j]||{}).product || ''); }
 }
 
-function openIntakeForm(cnId){
+/* หน้านำสินค้าเข้ามี 3 โหมด: split = แยกคลัง | proof = แนบรูปหลักฐาน+ส่งตรวจ | redo = Admin แก้ใบเสร็จสิ้น (ทั้งหมดในหน้าเดียว) */
+var _ikMode = 'split', _evChain = Promise.resolve(), _evPending = 0;
+
+function isSplit(r){
+  if(!r || r.status !== 'กำลังดำเนินการ') return false;
+  try{ return !!JSON.parse(r.intakeData || '{}').savedAt; }catch(e){ return false; }
+}
+
+/* โหมด proof: แนบ/ลบรูปแล้วอัปโหลดและบันทึกทันที — ต่อคิวกันไม่ให้เขียนทับกัน */
+function ikSyncEvidence(){
+  if(_ikMode !== 'proof') return _evChain;
+  var cnId = ST.intakeId, rec = _intakeRec;
+  _evPending++;
+  _evChain = _evChain.then(async function(){
+    var up = UP.intake;
+    await up.uploadAll(cnId);
+    up.existing = up.existing.concat(up.queue.map(function(it){ return it.url; }).filter(Boolean));
+    up.queue = up.queue.filter(function(it){ return !it.url; });
+    up.render(); up.setExisting(up.existing);
+    var urls = up.existing.join(',');
+    if(urls === (rec.imageUrl || '')) return;
+    var d = await apiPost({ action:'saveEvidence', id:cnId, imageUrl:urls });
+    if(!d.success) throw new Error(d.message || 'บันทึกรูปไม่สำเร็จ');
+    rec.imageUrl = d.imageUrl;
+    var cur = _recById(cnId); if(cur) cur.imageUrl = d.imageUrl;
+    invalidateCache('view-admin-dash');
+  }).catch(function(e){
+    showErr('intake-err', 'บันทึกรูปไม่สำเร็จ: ' + e.message);
+  }).then(function(){ _evPending--; });
+  return _evChain;
+}
+
+function openIntakeForm(cnId, proof){
+  if(_evPending){ toast('กำลังบันทึกรูปอยู่ กรุณารอสักครู่','error'); return; }
   var rec = adminRecs.find(function(r){ return String(r.id).trim()===cnId; });
   if(!rec){ toast('ไม่พบรายการ','error'); return; }
   var isAdmin = ST.user && ST.user.role==='Admin';
@@ -3722,23 +3759,24 @@ function openIntakeForm(cnId){
   document.getElementById('intake-warn').innerHTML = warnHtml;
   var saveB = document.getElementById('intake-save-btn');
   if(saveB) saveB.textContent = rec.status==='เสร็จสิ้น' ? '✅ บันทึกใหม่ — สร้าง PDF ฉบับใหม่' : '📤 ส่งตรวจสอบ';
-  _ikShowStep(rec.status==='เสร็จสิ้น', !!prev.savedAt);
-  document.getElementById('intake-detail').innerHTML = cnDetailBodyHtml(rec, { forIntake:true });
+  _ikMode = rec.status==='เสร็จสิ้น' ? 'redo' : (proof && prev.savedAt) ? 'proof' : 'split';
+  _ikShowMode(!!prev.savedAt);
+  document.getElementById('intake-detail').innerHTML = cnDetailBodyHtml(rec, { forIntake:true })
+    + (_ikMode==='proof' ? _intakeDetailHtml(rec) : '');
   renderIntakeRows(prev.lines || []);
   document.getElementById('intake-remark').value = prev.remark || '';
   UP.intake.clear();
   UP.intake.setExisting(rec.imageUrl ? rec.imageUrl.split(',').filter(Boolean) : []);
-  showView('view-intake', 'นำสินค้าเข้า '+cnId);
+  showView('view-intake', (_ikMode==='proof' ? 'แนบรูปหลักฐาน ' : 'นำสินค้าเข้า ')+cnId);
 }
 
-/* ขั้น 1 บันทึกแยกคลัง → ขั้น 2 แนบรูปหลักฐานแล้วส่งตรวจ (Admin แก้ใบเสร็จสิ้น = ไม่มีขั้น 1) */
-function _ikShowStep(isRedo, saved){
-  var step2 = isRedo || saved;
-  document.getElementById('ik-step2').style.display = step2 ? '' : 'none';
-  document.getElementById('intake-save-btn').style.display = step2 ? '' : 'none';
-  var b = document.getElementById('ik-save-lines');
-  b.style.display = isRedo ? 'none' : '';
-  b.textContent = saved ? '💾 บันทึกแยกคลังอีกครั้ง' : '💾 บันทึกแยกคลัง';
+function _ikShowMode(saved){
+  var show = function(id, on){ document.getElementById(id).style.display = on ? '' : 'none'; };
+  show('ik-lines', _ikMode !== 'proof');
+  show('ik-step2', _ikMode !== 'split');
+  show('intake-save-btn', _ikMode !== 'split');
+  show('ik-save-lines', _ikMode === 'split');
+  document.getElementById('ik-save-lines').textContent = saved ? '💾 บันทึกแยกคลังอีกครั้ง' : '💾 บันทึกแยกคลัง';
 }
 
 /* วางรูปจากคลิปบอร์ด (Win+Shift+S) ลงช่องรูปหลักฐาน — เฉพาะตอนช่องนั้นแสดงอยู่ */
@@ -3790,10 +3828,10 @@ async function saveIntakeLines(){
       intake:{ lines:lines, remark:document.getElementById('intake-remark').value.trim() } });
     L.hide();
     if(!d.success){ showErr('intake-err', d.message || 'บันทึกไม่สำเร็จ'); return; }
-    _intakeRec.intakeData = JSON.stringify(d.intakeData);
     invalidateCache('view-admin-dash');
-    _ikShowStep(false, true);
-    toast('บันทึกแยกคลังแล้ว — แนบรูปหลักฐานแล้วกดส่งตรวจสอบ','success');
+    await loadAdmin(true);
+    showView('view-admin-dash', _intakeDashTitle());
+    toast('บันทึกแยกคลังแล้ว — กด "แนบรูปหลักฐาน" ในรายการเพื่อส่งตรวจ','success');
   } catch(e){
     L.hide();
     showErr('intake-err', e.message);
@@ -3804,16 +3842,27 @@ async function saveIntakeLines(){
 
 async function submitIntake(){
   if(_ikSaving) return;
-  var lines = _ikCollect(); if(!lines) return;
-
-  var isRedo = _intakeRec.status === 'เสร็จสิ้น';   // Admin แก้ข้อมูลของใบที่เสร็จสิ้นแล้ว
-  if(!isRedo && !UP.intake.hasAny()){ showErr('intake-err', 'ต้องแนบรูปหลักฐานอย่างน้อย 1 รูปก่อนส่งตรวจ'); return; }
+  var isRedo = _ikMode === 'redo';   // Admin แก้ข้อมูลของใบที่เสร็จสิ้นแล้ว
+  var lines, remark;
+  if(isRedo){
+    lines = _ikCollect(); if(!lines) return;
+    remark = document.getElementById('intake-remark').value.trim();
+  } else {
+    // ส่งตรวจจากหน้าแนบรูป: ใช้บรรทัดที่บันทึกแยกคลังไว้ และรอรูปบันทึกเสร็จก่อน
+    hideErr('intake-err');
+    _ikSaving = true;
+    try{ await ikSyncEvidence(); } finally { _ikSaving = false; }
+    if(UP.intake.queue.length) return;   // อัปโหลดไม่สำเร็จ — ข้อความแสดงแล้ว
+    if(!UP.intake.existing.length){ showErr('intake-err', 'ต้องแนบรูปหลักฐานอย่างน้อย 1 รูปก่อนส่งตรวจ'); return; }
+    var saved = JSON.parse(_intakeRec.intakeData);
+    lines = saved.lines; remark = saved.remark || '';
+  }
   _ikSaving = true;
   var btn = document.getElementById('intake-save-btn'); if(btn){ btn.disabled = true; btn.style.opacity = '.6'; }
   L.show(isRedo ? 'กำลังบันทึกและสร้าง PDF...' : 'กำลังส่งตรวจสอบ...');
   try{
     var imageUrl = UP.intake.hasAny() ? await UP.intake.uploadAll(ST.intakeId) : null;
-    var intake = { lines:lines, remark:document.getElementById('intake-remark').value.trim() };
+    var intake = { lines:lines, remark:remark };
     var d;
     if(isRedo){
       // คงชื่อผู้ตรวจเดิมในใบพิมพ์ (ข้อมูล reviewedBy เดิมอยู่ใน intakeData)
